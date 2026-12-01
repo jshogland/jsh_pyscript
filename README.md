@@ -2,6 +2,9 @@
 
 [![es](https://img.shields.io/badge/lang-es-yellow.svg)](https://github.com/AyudaEnPython/pyscript-template/blob/main/README.es.md)
 
+# URL example
+- https://jshogland.github.io/jsh_pyscript/
+
 # Stack
 
 - [PyScript](https://pyscript.net/): An open source platform for Python in the
