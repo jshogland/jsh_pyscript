@@ -1,73 +1,82 @@
 <!DOCTYPE html>
-<html lang="es">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <link rel="shortcut icon" href="assets/images/favicon.ico" />
-    <title>HoglandEnPython | Demo</title>
-    <link href="https://unpkg.com/cirrus-ui" type="text/css" rel="stylesheet" />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@200;300;400;600;700&family=Montserrat:wght@400;700&display=swap"
-      rel="stylesheet"
-    />
-    <link
-      rel="stylesheet"
-      href="https://use.fontawesome.com/releases/v5.2.0/css/all.css"
-      integrity="sha384-hWVjflwFxL6sNzntih27bfxkr27PmbbK/iSvJ+a4+0owXq79v+lsFkW54bOGbiDQ"
-      crossorigin="anonymous"
-    />
-    <link
-      rel="stylesheet"
-      href="https://pyscript.net/releases/2024.9.1/core.css"
-    />
-    <script
-      type="module"
-      src="https://pyscript.net/releases/2024.9.1/core.js"
-    ></script>
-  </head>
-  <body>
-    <py-config>
-      [[fetch]]
-      files = ['main.py']
-    </py-config>
-    <py-script>
-      from pyscript import when, display, document
-      from main import greetings
-
-      @when("click", "#clear-btn")
-      def clear_all(event):
-          document.getElementById("main-input").value = ""
-          document.getElementById("result").innerHTML = "</br>"
-
-      @when("click", "#show-btn")
-      def click_handler(event):
-          name = document.getElementById("main-input").value
-          result = greetings(name)
-          document.getElementById("result").innerHTML = result
-    </py-script>
-    <div class="hero fullscreen bg-yellow-200">
-      <div class="hero-body">
-        <div class="mx-auto">
-          <h1 class="title uppercase text-indigo-600" id="title"></h1>
-          <h3 class="subtitle text-gray-600" id="subtitle"></h1>
-          <!-- Make changes from here -->
-          <div class="form-group">
-            <label class="form-group-label">></label>
-            <input type="text" id="main-input" class="form-group-input"/>
-          </div>
-          <div class="u-center u-gap-2">
-            <button id="show-btn">Show</button>
-            <button id="clear-btn">Clear</button>
-          </div>
-          <div class="u-round-xs u-shadow-xl p-3 bg-indigo-200">
-            <div class="u-flex u-justify-center u-gap-2">
-              <div class="text-indigo-600 font-semibold tracking-looser" id="result"></br></div>
-            </div>
-          </div>
-          <!-- to here -->
+<html lang="en" data-theme="dark" data-text="standard">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fire Environment Explorer (FEE)</title>
+  <link rel="stylesheet" href="/web/app.css?version=FEE6-20261201" />
+  <script defer src="/web/mini-map.js?version=FEE6-20261201"></script>
+  <script defer src="/web/plotly.min.js?version=FEE6-20261201"></script>
+  <script defer src="/web/nifc.js?version=FEE6-20261201"></script>
+  <script defer src="/web/app.js?version=FEE6-20261201"></script>
+  <script defer src="/web/vgov3_base.js?version=FEE6-20261201"></script>
+  <script defer src="/web/vgov3_pdf.js?version=FEE6-20261201"></script>
+  <script defer src="/web/vgov3.js?version=FEE6-20261201"></script>
+  <script defer src="/web/vgov32.js?version=FEE6-20261201"></script>
+  <script defer src="/web/workspace.js?version=FEE6-20261201"></script>
+  <script defer src="/web/fee6.js?version=FEE6-20261201"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-symbol"><svg viewBox="0 0 28 28" fill="none"><path d="M15 2c1.9 5.4-2.7 7.2-.5 11.1 2.8-1.2 4.3-4 3.7-6.4 6.2 5.6 7.1 10.4 4.9 14.2-1.8 3.3-5.3 5.6-9.7 5.6C7 26.5 3 22.5 3 17c0-4.3 3.2-8.5 6.3-11-.8 5.6 1.2 7.3 2.5 8 1.8-4.8.3-8.7 3.2-12Z" fill="currentColor"/></svg></div>
+        <div><div class="brand-title">Fire Environment <span>Explorer</span></div><div class="brand-sub">FEE · FEMS · NFDRS</div></div>
+      </div>
+      <div class="sidebar-scroll">
+        <div class="sidebar-section">
+          <div class="eyebrow">YOUR WORKSPACE</div>
+          <div class="incident-actions"><select id="incidentPicker" aria-label="Incidents saved on this computer"></select><button type="button" id="newIncident" class="icon-btn" aria-label="New incident" title="Create incident">+</button><button type="button" id="deleteIncident" class="icon-btn delete-incident" aria-label="Delete current incident" title="Delete incident">×</button></div>
+          <div class="save-note" id="saveStatus">Incidents you create are saved on this computer</div>
+        </div>
+        <div class="section-rule"></div>
+        <div class="sidebar-section">
+          <div class="step-heading"><span class="step-number">01</span><div><h2>Incident location</h2><p>Click the map to begin.</p></div></div>
+          <label for="incidentName">INCIDENT NAME</label><input id="incidentName" type="text" placeholder="Name this incident" maxlength="100" />
+          <div class="coords"><div><span>LATITUDE</span><strong id="latitudeDisplay">Not selected</strong></div><div><span>LONGITUDE</span><strong id="longitudeDisplay">Not selected</strong></div></div>
+        </div>
+        <div class="section-rule"></div>
+        <div class="sidebar-section">
+          <div class="step-heading"><span class="step-number">02</span><div><h2>Analysis date</h2><p>Today by default. Choose a historical day or one within the 7-day forecast window.</p></div></div>
+          <label for="analysisDate">ANALYSIS DATE</label><input id="analysisDate" type="date" />
+          <div id="dateNote" class="context-note">Current observations and available forecast data are automatically included.</div>
+          <div class="fee-year-filter"><label>HISTORICAL REFERENCE YEARS</label><div class="fee-year-values"><strong id="feeStartLabel">2005</strong><span>through</span><strong id="feeEndLabel"></strong></div><div class="fee-range"><div id="feeRangeTrack"></div><input id="feeStartYear" type="range" step="1" aria-label="Historical starting year"/><input id="feeEndYear" type="range" step="1" aria-label="Historical ending year"/></div><div class="fee-year-values small-note"><span id="feeMinLabel">2005</span><span id="feeMaxLabel"></span></div><button id="feeResetYears" type="button" class="link-btn">Reset to prior years</button><div id="feeYearNote" class="context-note"></div></div>
+        </div>
+        <div class="section-rule"></div>
+        <div class="sidebar-section stations-section">
+          <div class="step-heading"><span class="step-number">03</span><div><h2>Nearby RAWS</h2><p>Choose 1–10 stations for a shared climatology.</p></div></div>
+          <div class="station-toolbar"><span id="stationCount">0 of 10 selected</span><button type="button" class="link-btn" id="clearStations">Clear</button></div>
+          <div class="station-list" id="stationList"><div class="empty-station">Select a location to discover nearby stations.</div></div>
+          <div class="station-warning" id="stationWarning"></div>
+        </div>
+        <div class="section-rule"></div>
+        <div class="sidebar-section">
+          <div class="step-heading"><span class="step-number">04</span><div><h2>NFDRS fuel model</h2><p>Select the NFDRS v4 fuel model.</p></div></div>
+          <label for="fuelModel">FUEL MODEL</label>
+          <select id="fuelModel"><option value="V">V · Grass</option><option value="W">W · Grass–Shrub</option><option value="X">X · Brush</option><option value="Y">Y · Timber</option><option value="Z" selected>Z · Slash / Blowdown</option></select>
         </div>
       </div>
-    </div>
-    <script src="assets/js/main.js"></script>
-  </body>
+      <div class="sidebar-footer"><button id="runButton" class="run-button" type="button"><span>RUN ANALYSIS</span><span class="button-arrow">↗</span></button><div class="app-version" id="appVersion">FEE 6.0 · PORT 8766</div></div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar"><div class="crumb"><span class="breadcrumb-dot"></span><span>FIRE ENVIRONMENT / </span><strong id="pageHeading">Incident explorer</strong></div><div class="top-actions"><span class="connection" id="serverVersion"><span class="green-dot"></span> FEE 6.0 · checking server…</span><button type="button" id="viewDashboard" class="top-pill">My Dashboard</button><button type="button" id="viewMap" class="top-pill active">Map</button><button type="button" id="viewResults" class="top-pill" disabled>Analysis</button><button type="button" id="workspaceSettings" class="top-pill" aria-haspopup="dialog">⚙ Settings</button></div></header>
+      <section class="map-screen" id="mapScreen">
+        <div class="map-title"><h1>Incident map</h1><p>Click an outlined fire to view its NIFC details, or click outside the outlines to choose an incident location.</p></div>
+        <div class="map-frame"><div id="map"></div><div class="fire-layer-toolbar"><label class="fire-layer-toggle"><input type="checkbox" id="showNifc" checked /><span>NIFC fire perimeters</span></label><button type="button" id="refreshNifc" title="Refresh current NIFC perimeters" aria-label="Refresh NIFC perimeters">↻</button><div class="fire-layer-status" id="nifcStatus" role="status">Connecting to NIFC…</div></div><div class="map-hint" id="mapHint"><span class="map-hint-pin">⌖</span><div><strong>Click the map to set your incident</strong><span>Nearby RAWS stations will appear automatically</span></div></div><div class="map-legend"><span class="legend-point orange"></span>Incident location <span class="legend-point teal"></span>RAWS station <span class="legend-point fire"></span>NIFC perimeter</div></div>
+      </section>
+      <section class="results-screen hidden" id="resultsScreen">
+        <div class="results-heading"><div><div class="eyebrow">FIRE ENVIRONMENT REPORT</div><h1 id="reportTitle">Incident analysis</h1><div class="report-context" id="reportContext"></div></div><div class="results-actions"><button class="secondary-button" id="changeLocation">← Change location</button><label class="vg4-hourly-option"><input type="checkbox" id="vg4IncludeHourly"> Include hourly SFDI tables in PDF</label><button class="secondary-button" id="printReport">Print / PDF ↗</button></div></div>
+        <div class="notice-banner" id="dataNotice"></div>
+        <div class="metrics-grid" id="metricsGrid"></div>
+        <div class="tab-nav" id="tabNav"><button class="tab active" data-tab="overview">Overview</button><button class="tab" data-tab="climatology">Fire Danger</button><button class="tab" data-tab="weather">Weather</button><button class="tab" data-tab="products">Weather graphics</button><button class="tab" data-tab="hourly">Hourly conditions</button><button class="tab" data-tab="term">Seasonal termination</button><button class="tab" data-tab="percentiles">Percentiles</button><button class="tab" data-tab="matrix">Daily matrix</button><button class="tab" data-tab="growth">Fire growth</button><button class="tab" data-tab="export">Data &amp; exports</button></div>
+        <div id="tabContent" class="tab-content"></div>
+        <div class="report-footnote">Analytical pilot built using public FEMS CSV feeds. Statistics have not yet been numerically validated against the reference Excel workbook. Do not use as the sole basis for operational safety decisions.</div>
+      </section>
+    </main>
+  </div>
+  <div class="overlay hidden" id="loadingOverlay" role="status" aria-live="polite"><div class="loading-card"><div class="loading-spinner"></div><div class="eyebrow">BUILDING YOUR FIRE ENVIRONMENT</div><h2 id="loadingTitle">Retrieving FEMS data</h2><p id="loadingDetail">Downloading weather and fire danger in yearly FEMS requests. The first run can take several minutes; later runs reuse the local cache.</p><div class="loading-steps" id="loadingSteps"><div>01 · Historical NFDRS &amp; weather</div><div>02 · Recent hourly and forecast conditions</div><div>03 · Historical percentiles and distributions</div></div></div></div>
+  <dialog id="workspaceDialog" class="workspace-dialog" aria-labelledby="workspaceTitle"></dialog>
+  <div id="toast" class="toast hidden" role="alert"></div>
+</body>
 </html>
