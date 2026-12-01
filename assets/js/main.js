@@ -11,7 +11,7 @@ function loadConfig() {
     .then((data) => {
       document.querySelector(
         "title"
-      ).textContent = `AyudaEnPython | ${data.title}`;
+      ).textContent = `HoglandEnPython | ${data.title}`;
       document.getElementById("title").textContent = data.title;
       document.getElementById("subtitle").textContent = data.subtitle;
     })
