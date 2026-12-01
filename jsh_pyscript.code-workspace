@@ -1,0 +1,14 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "../Fire_Environment_Explorer_V6/app/web"
+		},
+		{
+			"path": "../Fire_Environment_Explorer_V6/app/data"
+		}
+	],
+	"settings": {}
+}
