@@ -2,7 +2,7 @@
 
 Uses Jscript and PyScript to build apps working on browsers
 
-- url: [FEE demo](https://jshogland.github.io/jsh_pyscript/)
+- url: [Sampling demo](https://jshogland.github.io/jsh_pyscript/)
 
 ## Random Spatial Sampling Tool
 
