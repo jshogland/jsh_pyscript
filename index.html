@@ -1,82 +1,831 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark" data-text="standard">
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Fire Environment Explorer (FEE)</title>
-  <link rel="stylesheet" href="./web/app.css?version=FEE6-20261201" />
-  <script defer src="./web/mini-map.js?version=FEE6-20261201"></script>
-  <script defer src="./web/plotly.min.js?version=FEE6-20261201"></script>
-  <script defer src="./web/nifc.js?version=FEE6-20261201"></script>
-  <script defer src="./web/app.js?version=FEE6-20261201"></script>
-  <script defer src="./web/vgov3_base.js?version=FEE6-20261201"></script>
-  <script defer src="./web/vgov3_pdf.js?version=FEE6-20261201"></script>
-  <script defer src="./web/vgov3.js?version=FEE6-20261201"></script>
-  <script defer src="./web/vgov32.js?version=FEE6-20261201"></script>
-  <script defer src="./web/workspace.js?version=FEE6-20261201"></script>
-  <script defer src="./web/fee6.js?version=FEE6-20261201"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f4">
+  <title>FieldSample — Random Spatial Sampling</title>
+  <link rel="preconnect" href="https://unpkg.com">
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com">
+  <link rel="preconnect" href="https://server.arcgisonline.com">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/2.5.0/jszip.min.js"></script>
+  <script src="https://unpkg.com/shp-write@0.3.2/shpwrite.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1e2d29;
+      --muted: #64736e;
+      --line: #e2e8e3;
+      --paper: #fff;
+      --canvas: #f5f7f4;
+      --green: #23755b;
+      --green-dark: #185941;
+      --mint: #e8f3ed;
+      --amber: #a96821;
+      --danger: #a43e3e;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { width: 100%; height: 100%; margin: 0; }
+    body { color: var(--ink); background: var(--canvas); }
+
+    .app {
+      width: 100%;
+      height: 100%;
+      min-height: 560px;
+      display: grid;
+      grid-template-columns: 350px minmax(0, 1fr);
+    }
+
+    .panel {
+      z-index: 500;
+      display: flex;
+      min-height: 0;
+      flex-direction: column;
+      background: var(--paper);
+      border-right: 1px solid var(--line);
+      box-shadow: 8px 0 30px rgb(34 55 45 / 6%);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 25px 25px 22px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand-icon {
+      display: grid;
+      width: 40px;
+      height: 40px;
+      place-items: center;
+      color: var(--green);
+      background: var(--mint);
+      border-radius: 12px;
+    }
+
+    .brand-icon svg { width: 23px; height: 23px; }
+    .brand-name { font-size: 15px; font-weight: 750; letter-spacing: -.025em; }
+    .brand-caption { margin-top: 3px; color: var(--muted); font-size: 10px; font-weight: 650; letter-spacing: .13em; }
+
+    .panel-content { min-height: 0; overflow-y: auto; padding: 24px 25px; }
+    .eyebrow { color: var(--green); font-size: 10px; font-weight: 750; letter-spacing: .14em; }
+    h1 { margin: 9px 0 8px; font-size: 25px; line-height: 1.15; letter-spacing: -.045em; }
+    .intro { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+
+    .step {
+      display: flex;
+      gap: 12px;
+      margin-top: 27px;
+      padding-top: 22px;
+      border-top: 1px solid var(--line);
+    }
+
+    .step-number {
+      display: grid;
+      flex: 0 0 26px;
+      width: 26px;
+      height: 26px;
+      place-items: center;
+      color: var(--green-dark);
+      background: var(--mint);
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 750;
+    }
+
+    .step-body { min-width: 0; flex: 1; }
+    .step-title { margin: 3px 0 6px; font-size: 14px; font-weight: 700; }
+    .step-copy { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+
+    label { display: block; margin: 17px 0 7px; color: #53635d; font-size: 10px; font-weight: 750; letter-spacing: .1em; }
+    .number-control { display: flex; align-items: center; gap: 10px; }
+    input[type="number"], #sampleDesign {
+      width: 100%;
+      min-width: 0;
+      height: 42px;
+      padding: 0 12px;
+      color: var(--ink);
+      background: #fff;
+      border: 1px solid #d5ded8;
+      border-radius: 8px;
+      font: inherit;
+      font-size: 14px;
+    }
+
+    #sampleDesign { margin-top: 0; cursor: pointer; }
+    input[type="number"]:focus-visible, #sampleDesign:focus-visible, button:focus-visible, a:focus-visible {
+      outline: 3px solid rgb(35 117 91 / 28%);
+      outline-offset: 2px;
+    }
+
+    .unit { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
+
+    .generate {
+      display: flex;
+      width: 100%;
+      min-height: 44px;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      margin-top: 13px;
+      color: #fff;
+      background: var(--green);
+      border: 0;
+      border-radius: 9px;
+      cursor: pointer;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      transition: background .15s ease, transform .15s ease;
+    }
+
+    .generate:hover:not(:disabled) { background: var(--green-dark); transform: translateY(-1px); }
+    .generate:disabled { cursor: not-allowed; opacity: .48; }
+
+    .helper { margin: 10px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+    .status { min-height: 0; margin-top: 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .status:empty { display: none; }
+    .status.error { padding: 10px 11px; color: var(--danger); background: #fff1ef; border-radius: 8px; }
+    .status.success { color: var(--green-dark); }
+
+    .sample-summary {
+      display: none;
+      justify-content: space-between;
+      margin-top: 14px;
+      padding: 12px;
+      background: #f1f7f3;
+      border: 1px solid #e0eee5;
+      border-radius: 9px;
+    }
+
+    .sample-summary.visible { display: flex; }
+    .summary-label { color: var(--muted); font-size: 11px; }
+    .summary-value { color: var(--green-dark); font-size: 14px; font-weight: 750; }
+
+    .export-list { display: grid; gap: 8px; margin-top: 14px; }
+    .export-button {
+      display: flex;
+      width: 100%;
+      min-height: 43px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      color: var(--ink);
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      cursor: pointer;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 650;
+      text-align: left;
+      transition: border-color .15s ease, background .15s ease;
+    }
+
+    .export-button:hover:not(:disabled) { background: #f7faf7; border-color: #9dc5ad; }
+    .export-button:disabled { cursor: not-allowed; opacity: .48; }
+    .export-type { color: var(--muted); font-size: 10px; font-weight: 600; }
+    .export-mark { color: var(--green); font-size: 15px; }
+    .footnote { margin: 12px 0 0; color: var(--muted); font-size: 10px; line-height: 1.55; }
+    .panel-footer { padding: 12px 25px; color: #78857f; border-top: 1px solid var(--line); font-size: 10px; }
+
+    .map-area { position: relative; min-width: 0; min-height: 0; }
+    #map { width: 100%; height: 100%; background: #e8ece8; }
+    .map-card {
+      position: absolute;
+      z-index: 400;
+      top: 20px;
+      left: 20px;
+      max-width: min(390px, calc(100% - 40px));
+      padding: 13px 15px;
+      background: rgb(255 255 255 / 96%);
+      border: 1px solid rgb(226 232 227 / 95%);
+      border-radius: 10px;
+      box-shadow: 0 5px 20px rgb(27 49 37 / 10%);
+      pointer-events: none;
+    }
+
+    .map-card-title { margin: 0; font-size: 12px; font-weight: 750; }
+    .map-card-copy { margin: 5px 0 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+    .leaflet-control-attribution { font-size: 9px !important; }
+    .leaflet-draw-toolbar a { background-color: #fff; }
+    .leaflet-bar a, .leaflet-bar a:hover { color: var(--ink); }
+    .leaflet-container { font-family: inherit; }
+
+    @media (max-width: 760px) {
+      .app { height: auto; min-height: 100%; grid-template-columns: 1fr; grid-template-rows: auto minmax(370px, 55vh); }
+      .panel { grid-row: 1; border-right: 0; box-shadow: 0 6px 24px rgb(34 55 45 / 6%); }
+      .brand { padding: 16px 19px; }
+      .panel-content { overflow: visible; padding: 18px 19px 22px; }
+      .panel-footer { display: none; }
+      .step { margin-top: 20px; padding-top: 17px; }
+      .map-area { grid-row: 2; min-height: 370px; }
+      .map-card { top: 12px; left: 12px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+    }
+  </style>
 </head>
 <body>
-  <div class="app-shell">
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-symbol"><svg viewBox="0 0 28 28" fill="none"><path d="M15 2c1.9 5.4-2.7 7.2-.5 11.1 2.8-1.2 4.3-4 3.7-6.4 6.2 5.6 7.1 10.4 4.9 14.2-1.8 3.3-5.3 5.6-9.7 5.6C7 26.5 3 22.5 3 17c0-4.3 3.2-8.5 6.3-11-.8 5.6 1.2 7.3 2.5 8 1.8-4.8.3-8.7 3.2-12Z" fill="currentColor"/></svg></div>
-        <div><div class="brand-title">Fire Environment <span>Explorer</span></div><div class="brand-sub">FEE · FEMS · NFDRS</div></div>
+  <main class="app">
+    <aside class="panel" aria-label="Sampling controls">
+      <header class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M12 3.2 20.2 8v8L12 20.8 3.8 16V8L12 3.2Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+            <path d="m8.1 10.1 3.9-2.3 3.9 2.3v3.8L12 16.2l-3.9-2.3v-3.8Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            <circle cx="12" cy="12" r="1.3" fill="currentColor"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">FieldSample</div>
+          <div class="brand-caption">SPATIAL SAMPLING</div>
+        </div>
+      </header>
+
+      <div class="panel-content">
+        <div class="eyebrow">RANDOM POINT GENERATOR</div>
+        <h1>Sample your area.</h1>
+        <p class="intro">Draw a polygon on the map, choose how many random locations you need, and export the points in your preferred GIS format.</p>
+
+        <section class="step" aria-labelledby="areaHeading">
+          <div class="step-number">01</div>
+          <div class="step-body">
+            <h2 class="step-title" id="areaHeading">Define your area</h2>
+            <p class="step-copy">Use the polygon tool on the map to outline a sampling area. You can edit or delete it at any time.</p>
+            <p class="helper" id="areaState" aria-live="polite">No area drawn yet.</p>
+          </div>
+        </section>
+
+        <section class="step" aria-labelledby="countHeading">
+          <div class="step-number">02</div>
+          <div class="step-body">
+            <h2 class="step-title" id="countHeading">Choose sample design</h2>
+            <label for="sampleDesign">SAMPLING DESIGN</label>
+            <select id="sampleDesign">
+              <option value="random">Simple random</option>
+              <option value="systematic">Systematic random grid</option>
+            </select>
+            <p class="step-copy" id="designDescription">Each point is independently placed at random within your polygon.</p>
+            <label for="sampleCount" id="sampleCountLabel">NUMBER OF POINTS</label>
+            <div class="number-control">
+              <input id="sampleCount" type="number" inputmode="numeric" min="1" max="10000" step="1" value="100">
+              <span class="unit">points</span>
+            </div>
+            <button type="button" class="generate" id="generateButton" disabled>
+              <span aria-hidden="true">✳</span> <span id="generateButtonLabel">Generate random sample</span>
+            </button>
+            <p class="helper" id="sampleSizeHelp">Choose a value from 1 to 10,000. Generating a new sample replaces the current points.</p>
+            <div id="status" class="status" role="status" aria-live="polite"></div>
+            <div class="sample-summary" id="sampleSummary" aria-live="polite">
+              <span class="summary-label">Points generated</span>
+              <strong class="summary-value" id="sampleTotal">0</strong>
+            </div>
+          </div>
+        </section>
+
+        <section class="step" aria-labelledby="exportHeading">
+          <div class="step-number">03</div>
+          <div class="step-body">
+            <h2 class="step-title" id="exportHeading">Download your sample</h2>
+            <p class="step-copy">Export the generated point features in a format ready for your GIS workflow.</p>
+            <div class="export-list">
+              <button type="button" class="export-button" id="geojsonButton" disabled>
+                <span>GeoJSON <span class="export-type">.geojson</span></span><span class="export-mark" aria-hidden="true">↓</span>
+              </button>
+              <button type="button" class="export-button" id="shapefileButton" disabled>
+                <span>Shapefile <span class="export-type">.zip</span></span><span class="export-mark" aria-hidden="true">↓</span>
+              </button>
+              <button type="button" class="export-button" id="geopackageButton" disabled>
+                <span>GeoPackage <span class="export-type">.gpkg</span></span><span class="export-mark" aria-hidden="true">↓</span>
+              </button>
+            </div>
+            <p class="footnote">Shapefiles are downloaded as a ZIP containing the .shp, .shx, .dbf, and .prj components. Coordinates use WGS 84 (EPSG:4326).</p>
+          </div>
+        </section>
       </div>
-      <div class="sidebar-scroll">
-        <div class="sidebar-section">
-          <div class="eyebrow">YOUR WORKSPACE</div>
-          <div class="incident-actions"><select id="incidentPicker" aria-label="Incidents saved on this computer"></select><button type="button" id="newIncident" class="icon-btn" aria-label="New incident" title="Create incident">+</button><button type="button" id="deleteIncident" class="icon-btn delete-incident" aria-label="Delete current incident" title="Delete incident">×</button></div>
-          <div class="save-note" id="saveStatus">Incidents you create are saved on this computer</div>
-        </div>
-        <div class="section-rule"></div>
-        <div class="sidebar-section">
-          <div class="step-heading"><span class="step-number">01</span><div><h2>Incident location</h2><p>Click the map to begin.</p></div></div>
-          <label for="incidentName">INCIDENT NAME</label><input id="incidentName" type="text" placeholder="Name this incident" maxlength="100" />
-          <div class="coords"><div><span>LATITUDE</span><strong id="latitudeDisplay">Not selected</strong></div><div><span>LONGITUDE</span><strong id="longitudeDisplay">Not selected</strong></div></div>
-        </div>
-        <div class="section-rule"></div>
-        <div class="sidebar-section">
-          <div class="step-heading"><span class="step-number">02</span><div><h2>Analysis date</h2><p>Today by default. Choose a historical day or one within the 7-day forecast window.</p></div></div>
-          <label for="analysisDate">ANALYSIS DATE</label><input id="analysisDate" type="date" />
-          <div id="dateNote" class="context-note">Current observations and available forecast data are automatically included.</div>
-          <div class="fee-year-filter"><label>HISTORICAL REFERENCE YEARS</label><div class="fee-year-values"><strong id="feeStartLabel">2005</strong><span>through</span><strong id="feeEndLabel"></strong></div><div class="fee-range"><div id="feeRangeTrack"></div><input id="feeStartYear" type="range" step="1" aria-label="Historical starting year"/><input id="feeEndYear" type="range" step="1" aria-label="Historical ending year"/></div><div class="fee-year-values small-note"><span id="feeMinLabel">2005</span><span id="feeMaxLabel"></span></div><button id="feeResetYears" type="button" class="link-btn">Reset to prior years</button><div id="feeYearNote" class="context-note"></div></div>
-        </div>
-        <div class="section-rule"></div>
-        <div class="sidebar-section stations-section">
-          <div class="step-heading"><span class="step-number">03</span><div><h2>Nearby RAWS</h2><p>Choose 1–10 stations for a shared climatology.</p></div></div>
-          <div class="station-toolbar"><span id="stationCount">0 of 10 selected</span><button type="button" class="link-btn" id="clearStations">Clear</button></div>
-          <div class="station-list" id="stationList"><div class="empty-station">Select a location to discover nearby stations.</div></div>
-          <div class="station-warning" id="stationWarning"></div>
-        </div>
-        <div class="section-rule"></div>
-        <div class="sidebar-section">
-          <div class="step-heading"><span class="step-number">04</span><div><h2>NFDRS fuel model</h2><p>Select the NFDRS v4 fuel model.</p></div></div>
-          <label for="fuelModel">FUEL MODEL</label>
-          <select id="fuelModel"><option value="V">V · Grass</option><option value="W">W · Grass–Shrub</option><option value="X">X · Brush</option><option value="Y">Y · Timber</option><option value="Z" selected>Z · Slash / Blowdown</option></select>
-        </div>
-      </div>
-      <div class="sidebar-footer"><button id="runButton" class="run-button" type="button"><span>RUN ANALYSIS</span><span class="button-arrow">↗</span></button><div class="app-version" id="appVersion">FEE 6.0 · PORT 8766</div></div>
+      <footer class="panel-footer">Your polygon and samples stay in this browser.</footer>
     </aside>
 
-    <main class="main-content">
-      <header class="topbar"><div class="crumb"><span class="breadcrumb-dot"></span><span>FIRE ENVIRONMENT / </span><strong id="pageHeading">Incident explorer</strong></div><div class="top-actions"><span class="connection" id="serverVersion"><span class="green-dot"></span> FEE 6.0 · checking server…</span><button type="button" id="viewDashboard" class="top-pill">My Dashboard</button><button type="button" id="viewMap" class="top-pill active">Map</button><button type="button" id="viewResults" class="top-pill" disabled>Analysis</button><button type="button" id="workspaceSettings" class="top-pill" aria-haspopup="dialog">⚙ Settings</button></div></header>
-      <section class="map-screen" id="mapScreen">
-        <div class="map-title"><h1>Incident map</h1><p>Click an outlined fire to view its NIFC details, or click outside the outlines to choose an incident location.</p></div>
-        <div class="map-frame"><div id="map"></div><div class="fire-layer-toolbar"><label class="fire-layer-toggle"><input type="checkbox" id="showNifc" checked /><span>NIFC fire perimeters</span></label><button type="button" id="refreshNifc" title="Refresh current NIFC perimeters" aria-label="Refresh NIFC perimeters">↻</button><div class="fire-layer-status" id="nifcStatus" role="status">Connecting to NIFC…</div></div><div class="map-hint" id="mapHint"><span class="map-hint-pin">⌖</span><div><strong>Click the map to set your incident</strong><span>Nearby RAWS stations will appear automatically</span></div></div><div class="map-legend"><span class="legend-point orange"></span>Incident location <span class="legend-point teal"></span>RAWS station <span class="legend-point fire"></span>NIFC perimeter</div></div>
-      </section>
-      <section class="results-screen hidden" id="resultsScreen">
-        <div class="results-heading"><div><div class="eyebrow">FIRE ENVIRONMENT REPORT</div><h1 id="reportTitle">Incident analysis</h1><div class="report-context" id="reportContext"></div></div><div class="results-actions"><button class="secondary-button" id="changeLocation">← Change location</button><label class="vg4-hourly-option"><input type="checkbox" id="vg4IncludeHourly"> Include hourly SFDI tables in PDF</label><button class="secondary-button" id="printReport">Print / PDF ↗</button></div></div>
-        <div class="notice-banner" id="dataNotice"></div>
-        <div class="metrics-grid" id="metricsGrid"></div>
-        <div class="tab-nav" id="tabNav"><button class="tab active" data-tab="overview">Overview</button><button class="tab" data-tab="climatology">Fire Danger</button><button class="tab" data-tab="weather">Weather</button><button class="tab" data-tab="products">Weather graphics</button><button class="tab" data-tab="hourly">Hourly conditions</button><button class="tab" data-tab="term">Seasonal termination</button><button class="tab" data-tab="percentiles">Percentiles</button><button class="tab" data-tab="matrix">Daily matrix</button><button class="tab" data-tab="growth">Fire growth</button><button class="tab" data-tab="export">Data &amp; exports</button></div>
-        <div id="tabContent" class="tab-content"></div>
-        <div class="report-footnote">Analytical pilot built using public FEMS CSV feeds. Statistics have not yet been numerically validated against the reference Excel workbook. Do not use as the sole basis for operational safety decisions.</div>
-      </section>
-    </main>
-  </div>
-  <div class="overlay hidden" id="loadingOverlay" role="status" aria-live="polite"><div class="loading-card"><div class="loading-spinner"></div><div class="eyebrow">BUILDING YOUR FIRE ENVIRONMENT</div><h2 id="loadingTitle">Retrieving FEMS data</h2><p id="loadingDetail">Downloading weather and fire danger in yearly FEMS requests. The first run can take several minutes; later runs reuse the local cache.</p><div class="loading-steps" id="loadingSteps"><div>01 · Historical NFDRS &amp; weather</div><div>02 · Recent hourly and forecast conditions</div><div>03 · Historical percentiles and distributions</div></div></div></div>
-  <dialog id="workspaceDialog" class="workspace-dialog" aria-labelledby="workspaceTitle"></dialog>
-  <div id="toast" class="toast hidden" role="alert"></div>
+    <section class="map-area" aria-label="Interactive sampling map">
+      <div id="map" role="application" aria-label="Map for drawing a sampling polygon"></div>
+      <div class="map-card">
+        <p class="map-card-title">Draw a polygon to get started</p>
+        <p class="map-card-copy">Select the polygon icon in the map toolbar, then click to add corners and double-click to finish.</p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const sampleCountInput = document.getElementById("sampleCount");
+      const sampleDesignSelect = document.getElementById("sampleDesign");
+      const sampleCountLabel = document.getElementById("sampleCountLabel");
+      const designDescription = document.getElementById("designDescription");
+      const sampleSizeHelp = document.getElementById("sampleSizeHelp");
+      const generateButtonLabel = document.getElementById("generateButtonLabel");
+      const generateButton = document.getElementById("generateButton");
+      const areaState = document.getElementById("areaState");
+      const status = document.getElementById("status");
+      const sampleSummary = document.getElementById("sampleSummary");
+      const sampleTotal = document.getElementById("sampleTotal");
+      const mapCardTitle = document.querySelector(".map-card-title");
+      const mapCardCopy = document.querySelector(".map-card-copy");
+      const exportButtons = [
+        document.getElementById("geojsonButton"),
+        document.getElementById("shapefileButton"),
+        document.getElementById("geopackageButton")
+      ];
+
+      const map = L.map("map", { zoomControl: false }).setView([39.5, -98.35], 4);
+      L.control.zoom({ position: "bottomright" }).addTo(map);
+      const esriAttribution = "Tiles &copy; Esri &mdash; Source: Esri, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community";
+      const satelliteTiles = L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        { attribution: esriAttribution, maxZoom: 18 }
+      );
+      const streetTiles = L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+        { attribution: esriAttribution, maxZoom: 18 }
+      );
+      const baseLayers = {
+        "Satellite imagery": satelliteTiles,
+        "Street map": streetTiles,
+        "No basemap": L.layerGroup()
+      };
+      satelliteTiles.addTo(map);
+      L.control.layers(baseLayers, null, { position: "topright" }).addTo(map);
+
+      const drawnItems = new L.FeatureGroup().addTo(map);
+      const sampleCanvas = L.canvas({ padding: 0.5 });
+      const sampleLayer = L.geoJSON(null, {
+        pointToLayer: function (_feature, latlng) {
+          return L.circleMarker(latlng, {
+            radius: 4,
+            color: "#fff",
+            weight: 1.5,
+            fillColor: "#e56d3d",
+            fillOpacity: 0.9,
+            renderer: sampleCanvas
+          });
+        }
+      }).addTo(map);
+
+      map.addControl(new L.Control.Draw({
+        position: "bottomleft",
+        draw: {
+          polygon: {
+            allowIntersection: false,
+            showArea: true,
+            shapeOptions: { color: "#23755b", weight: 2, fillColor: "#48a77c", fillOpacity: 0.16 }
+          },
+          polyline: false,
+          rectangle: false,
+          circle: false,
+          circlemarker: false,
+          marker: false
+        },
+        edit: { featureGroup: drawnItems, remove: true }
+      }));
+
+      let samplingPolygon = null;
+      let sampleFeatures = [];
+
+      function setStatus(message, kind) {
+        status.textContent = message;
+        status.className = "status" + (kind ? " " + kind : "");
+      }
+
+      function updateDesignControls() {
+        const systematic = sampleDesignSelect.value === "systematic";
+        sampleCountLabel.textContent = systematic ? "TARGET NUMBER OF POINTS" : "NUMBER OF POINTS";
+        designDescription.textContent = systematic
+          ? "A randomly positioned and rotated grid places points across your polygon."
+          : "Each point is independently placed at random within your polygon.";
+        sampleSizeHelp.textContent = systematic
+          ? "Choose a target from 1 to 10,000. Grid clipping means the actual point count can vary."
+          : "Choose a value from 1 to 10,000. Generating a new sample replaces the current points.";
+        generateButtonLabel.textContent = systematic ? "Generate systematic sample" : "Generate random sample";
+      }
+
+      function clearSamples() {
+        sampleFeatures = [];
+        sampleLayer.clearLayers();
+        sampleSummary.classList.remove("visible");
+        exportButtons.forEach(function (button) { button.disabled = true; });
+      }
+
+      function invalidateSamples(message) {
+        clearSamples();
+        if (message) setStatus(message);
+      }
+
+      function polygonLayer() {
+        let result = null;
+        drawnItems.eachLayer(function (layer) { result = layer; });
+        return result;
+      }
+
+      function updateAreaState() {
+        samplingPolygon = polygonLayer();
+        const hasPolygon = Boolean(samplingPolygon);
+        generateButton.disabled = !hasPolygon;
+        areaState.textContent = hasPolygon ? "Sampling area is ready. Draw again to replace it." : "No area drawn yet.";
+        mapCardTitle.textContent = hasPolygon ? "Sampling area is ready" : "Draw a polygon to get started";
+        mapCardCopy.textContent = hasPolygon
+          ? "Edit the outline with the pencil tool, or adjust the point count and generate a sample."
+          : "Select the polygon icon in the map toolbar, then click to add corners and double-click to finish.";
+      }
+
+      map.on(L.Draw.Event.CREATED, function (event) {
+        drawnItems.clearLayers();
+        sampleLayer.clearLayers();
+        clearSamples();
+        drawnItems.addLayer(event.layer);
+        updateAreaState();
+        setStatus("Area drawn. Choose a sample size and generate points.");
+        map.fitBounds(event.layer.getBounds(), { padding: [35, 35], maxZoom: 14 });
+      });
+
+      map.on(L.Draw.Event.EDITED, function () {
+        updateAreaState();
+        invalidateSamples("Area updated. Generate a new sample for the edited polygon.");
+      });
+
+      map.on(L.Draw.Event.DELETED, function () {
+        updateAreaState();
+        invalidateSamples("Area deleted. Draw a polygon to generate a sample.");
+      });
+
+      function isInsideRing(point, ring) {
+        const x = point[0];
+        const y = point[1];
+        let inside = false;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+          const xi = ring[i][0];
+          const yi = ring[i][1];
+          const xj = ring[j][0];
+          const yj = ring[j][1];
+          const crosses = (yi > y) !== (yj > y) &&
+            x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
+          if (crosses) inside = !inside;
+        }
+        return inside;
+      }
+
+      function pointInPolygon(point, coordinates) {
+        if (!coordinates.length || !isInsideRing(point, coordinates[0])) return false;
+        for (let i = 1; i < coordinates.length; i += 1) {
+          if (isInsideRing(point, coordinates[i])) return false;
+        }
+        return true;
+      }
+
+      function requestedCount() {
+        const value = Number(sampleCountInput.value);
+        if (!Number.isInteger(value) || value < 1 || value > 10000) {
+          throw new Error("Enter a whole number from 1 to 10,000.");
+        }
+        return value;
+      }
+
+      function createSampleFeature(longitude, latitude, sampleId, design) {
+        return {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [longitude, latitude] },
+          properties: {
+            sample_id: sampleId,
+            latitude: Number(latitude.toFixed(7)),
+            longitude: Number(longitude.toFixed(7)),
+            design: design
+          }
+        };
+      }
+
+      function createRandomSamples(count, bounds, coordinates) {
+        const points = [];
+        const attemptLimit = Math.min(5000000, Math.max(50000, count * 2000));
+        for (let attempts = 0; points.length < count && attempts < attemptLimit; attempts += 1) {
+          const longitude = bounds.west + Math.random() * (bounds.east - bounds.west);
+          const latitude = bounds.south + Math.random() * (bounds.north - bounds.south);
+          if (pointInPolygon([longitude, latitude], coordinates)) {
+            points.push(createSampleFeature(longitude, latitude, points.length + 1, "random"));
+          }
+        }
+        if (points.length !== count) {
+          throw new Error("Could only place " + points.length.toLocaleString() + " of " + count.toLocaleString() +
+            " points within the attempt limit. Try a larger polygon or a smaller sample size.");
+        }
+        return points;
+      }
+
+      function projectToMeters(coordinate) {
+        const radius = 6378137;
+        const maxLatitude = 85.05112878;
+        const longitude = coordinate[0] * Math.PI / 180;
+        const latitude = Math.max(-maxLatitude, Math.min(maxLatitude, coordinate[1])) * Math.PI / 180;
+        return [
+          radius * longitude,
+          radius * Math.log(Math.tan(Math.PI / 4 + latitude / 2))
+        ];
+      }
+
+      function ringArea(ring) {
+        let area = 0;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+          area += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+        }
+        return Math.abs(area / 2);
+      }
+
+      function createSystematicSamples(target, coordinates) {
+        const projectedRings = coordinates.map(function (ring) {
+          return ring.map(projectToMeters);
+        });
+        const area = ringArea(projectedRings[0]) - projectedRings.slice(1).reduce(function (sum, ring) {
+          return sum + ringArea(ring);
+        }, 0);
+        if (!Number.isFinite(area) || area <= 0) {
+          throw new Error("Could not calculate the polygon area. Redraw the polygon and try again.");
+        }
+
+        const spacing = Math.sqrt(area / target);
+        const angle = Math.random() * Math.PI * 2;
+        const cosine = Math.cos(angle);
+        const sine = Math.sin(angle);
+        const rotatedRings = projectedRings.map(function (ring) {
+          return ring.map(function (point) {
+            return [
+              point[0] * cosine + point[1] * sine,
+              -point[0] * sine + point[1] * cosine
+            ];
+          });
+        });
+        const vertices = rotatedRings.reduce(function (all, ring) {
+          return all.concat(ring);
+        }, []);
+        const minU = Math.min.apply(null, vertices.map(function (point) { return point[0]; }));
+        const maxU = Math.max.apply(null, vertices.map(function (point) { return point[0]; }));
+        const minV = Math.min.apply(null, vertices.map(function (point) { return point[1]; }));
+        const maxV = Math.max.apply(null, vertices.map(function (point) { return point[1]; }));
+        const startU = Math.floor(minU / spacing);
+        const endU = Math.ceil(maxU / spacing);
+        const startV = Math.floor(minV / spacing);
+        const endV = Math.ceil(maxV / spacing);
+        const candidateLimit = Math.min(2000000, Math.max(50000, target * 500));
+        const points = [];
+        const offsetU = Math.random();
+        const offsetV = Math.random();
+        let candidates = 0;
+
+        for (let column = startU; column <= endU; column += 1) {
+          const u = (column + offsetU) * spacing;
+          if (u < minU || u > maxU) continue;
+          for (let row = startV; row <= endV; row += 1) {
+            const v = (row + offsetV) * spacing;
+            if (v < minV || v > maxV) continue;
+            candidates += 1;
+            if (candidates > candidateLimit) {
+              throw new Error("This polygon needs too many grid checks. Try a smaller target or a simpler polygon.");
+            }
+            const x = u * cosine - v * sine;
+            const y = u * sine + v * cosine;
+            const longitude = x / 6378137 * 180 / Math.PI;
+            const latitude = (2 * Math.atan(Math.exp(y / 6378137)) - Math.PI / 2) * 180 / Math.PI;
+            if (pointInPolygon([longitude, latitude], coordinates)) {
+              points.push(createSampleFeature(longitude, latitude, points.length + 1, "systematic"));
+            }
+          }
+        }
+
+        if (!points.length) {
+          throw new Error("This randomized grid placed no points inside the polygon. Generate again or increase the target.");
+        }
+        return points;
+      }
+
+      function generateSamples() {
+        if (!samplingPolygon) {
+          setStatus("Draw a polygon before generating points.", "error");
+          return;
+        }
+
+        let count;
+        try {
+          count = requestedCount();
+        } catch (error) {
+          setStatus(error.message, "error");
+          sampleCountInput.focus();
+          return;
+        }
+
+        const geometry = samplingPolygon.toGeoJSON().geometry;
+        if (!geometry || geometry.type !== "Polygon" || !geometry.coordinates.length) {
+          setStatus("The drawn area is not a valid polygon. Please redraw it.", "error");
+          return;
+        }
+
+        const leafletBounds = samplingPolygon.getBounds();
+        const bounds = {
+          south: leafletBounds.getSouth(),
+          north: leafletBounds.getNorth(),
+          west: leafletBounds.getWest(),
+          east: leafletBounds.getEast()
+        };
+        if (bounds.south === bounds.north || bounds.west === bounds.east) {
+          setStatus("The polygon is too small to sample. Draw a larger area.", "error");
+          return;
+        }
+
+        const systematic = sampleDesignSelect.value === "systematic";
+        let points;
+        try {
+          points = systematic
+            ? createSystematicSamples(count, geometry.coordinates)
+            : createRandomSamples(count, bounds, geometry.coordinates);
+        } catch (error) {
+          clearSamples();
+          setStatus(error.message, "error");
+          return;
+        }
+
+        sampleFeatures = points;
+        sampleLayer.clearLayers();
+        sampleLayer.addData({ type: "FeatureCollection", features: sampleFeatures });
+        sampleTotal.textContent = points.length.toLocaleString();
+        sampleSummary.classList.add("visible");
+        exportButtons.forEach(function (button) { button.disabled = false; });
+        const resultMessage = systematic
+          ? "Systematic sample generated: " + points.length.toLocaleString() + " points for a target of " + count.toLocaleString() + "."
+          : "Random sample generated: " + points.length.toLocaleString() + " points.";
+        setStatus(resultMessage + " Download it in GeoJSON, Shapefile, or GeoPackage format.", "success");
+      }
+
+      function featureCollection() {
+        return {
+          type: "FeatureCollection",
+          name: "random_sample_points",
+          features: sampleFeatures
+        };
+      }
+
+      function downloadBlob(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      }
+
+      function exportGeoJSON() {
+        if (!sampleFeatures.length) return;
+        const content = JSON.stringify(featureCollection(), null, 2);
+        downloadBlob(new Blob([content], { type: "application/geo+json;charset=utf-8" }), "random-sample-points.geojson");
+      }
+
+      function exportShapefile() {
+        if (!sampleFeatures.length) return;
+        if (!window.shpwrite || typeof window.shpwrite.write !== "function" || !window.JSZip) {
+          setStatus("Shapefile export could not load. Check your internet connection and reload the page.", "error");
+          return;
+        }
+        try {
+          const rows = sampleFeatures.map(function (feature) { return feature.properties; });
+          const coordinates = sampleFeatures.map(function (feature) { return feature.geometry.coordinates; });
+          window.shpwrite.write(rows, "POINT", coordinates, function (error, files) {
+            if (error) {
+              setStatus("Could not create Shapefile: " + error.message, "error");
+              return;
+            }
+            try {
+              const archive = new window.JSZip();
+              const folder = archive.folder("random-sample-points");
+              folder.file("sample_points.shp", files.shp.buffer, { binary: true });
+              folder.file("sample_points.shx", files.shx.buffer, { binary: true });
+              folder.file("sample_points.dbf", files.dbf.buffer, { binary: true });
+              folder.file("sample_points.prj", files.prj);
+              const zip = archive.generate({ type: "uint8array", compression: "STORE" });
+              downloadBlob(new Blob([zip], { type: "application/zip" }), "random-sample-points.zip");
+              setStatus("Shapefile ZIP downloaded.", "success");
+            } catch (zipError) {
+              setStatus("Could not create Shapefile ZIP: " + zipError.message, "error");
+            }
+          });
+        } catch (error) {
+          setStatus("Could not create Shapefile: " + error.message, "error");
+        }
+      }
+
+      function createGeometryBlob(longitude, latitude) {
+        const buffer = new ArrayBuffer(29);
+        const bytes = new Uint8Array(buffer);
+        const view = new DataView(buffer);
+        bytes.set([0x47, 0x50, 0, 1], 0);
+        view.setInt32(4, 4326, true);
+        bytes[8] = 1;
+        view.setUint32(9, 1, true);
+        view.setFloat64(13, longitude, true);
+        view.setFloat64(21, latitude, true);
+        return bytes;
+      }
+
+      async function exportGeoPackage() {
+        if (!sampleFeatures.length) return;
+        if (typeof window.initSqlJs !== "function") {
+          setStatus("GeoPackage export could not load. Check your internet connection and reload the page.", "error");
+          return;
+        }
+
+        const button = document.getElementById("geopackageButton");
+        button.disabled = true;
+        setStatus("Building your GeoPackage…");
+        let database;
+        try {
+          const SQL = await window.initSqlJs({
+            locateFile: function (file) {
+              return "https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/" + file;
+            }
+          });
+          database = new SQL.Database();
+          database.run("PRAGMA application_id = 1196437808; PRAGMA user_version = 10300;");
+          database.run("CREATE TABLE gpkg_spatial_ref_sys (srs_name TEXT NOT NULL, srs_id INTEGER NOT NULL PRIMARY KEY, organization TEXT NOT NULL, organization_coordsys_id INTEGER NOT NULL, definition TEXT NOT NULL, description TEXT)");
+          database.run("INSERT INTO gpkg_spatial_ref_sys VALUES " +
+            "('Undefined Cartesian',-1,'NONE',-1,'undefined','undefined Cartesian coordinate reference system')," +
+            "('Undefined Geographic',0,'NONE',0,'undefined','undefined geographic coordinate reference system')," +
+            "('WGS 84 geodetic',4326,'EPSG',4326,'GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433],AUTHORITY[\"EPSG\",\"4326\"]]','longitude/latitude coordinates in decimal degrees')");
+          database.run("CREATE TABLE gpkg_contents (table_name TEXT NOT NULL PRIMARY KEY, data_type TEXT NOT NULL, identifier TEXT UNIQUE, description TEXT DEFAULT '', last_change DATETIME NOT NULL, min_x DOUBLE, min_y DOUBLE, max_x DOUBLE, max_y DOUBLE, srs_id INTEGER)");
+          database.run("CREATE TABLE gpkg_geometry_columns (table_name TEXT NOT NULL, column_name TEXT NOT NULL, geometry_type_name TEXT NOT NULL, srs_id INTEGER NOT NULL, z TINYINT NOT NULL, m TINYINT NOT NULL, PRIMARY KEY (table_name, column_name))");
+
+          const longitudes = sampleFeatures.map(function (feature) { return feature.geometry.coordinates[0]; });
+          const latitudes = sampleFeatures.map(function (feature) { return feature.geometry.coordinates[1]; });
+          const minX = Math.min.apply(null, longitudes);
+          const maxX = Math.max.apply(null, longitudes);
+          const minY = Math.min.apply(null, latitudes);
+          const maxY = Math.max.apply(null, latitudes);
+          const lastChange = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+          database.run(
+            "INSERT INTO gpkg_contents (table_name,data_type,identifier,description,last_change,min_x,min_y,max_x,max_y,srs_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            ["sample_points", "features", "sample_points", "Sample points in WGS 84", lastChange, minX, minY, maxX, maxY, 4326]
+          );
+          database.run("INSERT INTO gpkg_geometry_columns VALUES ('sample_points','geom','POINT',4326,0,0)");
+          database.run("CREATE TABLE sample_points (fid INTEGER PRIMARY KEY AUTOINCREMENT, geom POINT NOT NULL, sample_id INTEGER NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, design TEXT NOT NULL)");
+          const insert = database.prepare("INSERT INTO sample_points (geom,sample_id,latitude,longitude,design) VALUES (?,?,?,?,?)");
+          sampleFeatures.forEach(function (feature) {
+            const longitude = feature.geometry.coordinates[0];
+            const latitude = feature.geometry.coordinates[1];
+            insert.run([
+              createGeometryBlob(longitude, latitude),
+              feature.properties.sample_id,
+              latitude,
+              longitude,
+              feature.properties.design
+            ]);
+          });
+          insert.free();
+
+          const bytes = database.export();
+          downloadBlob(new Blob([bytes], { type: "application/geopackage+sqlite3" }), "random-sample-points.gpkg");
+          setStatus("GeoPackage downloaded with " + sampleFeatures.length.toLocaleString() + " point features.", "success");
+        } catch (error) {
+          setStatus("Could not create GeoPackage: " + error.message, "error");
+        } finally {
+          if (database) database.close();
+          button.disabled = sampleFeatures.length === 0;
+        }
+      }
+
+      sampleDesignSelect.addEventListener("change", updateDesignControls);
+      updateDesignControls();
+      generateButton.addEventListener("click", generateSamples);
+      sampleCountInput.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") generateSamples();
+      });
+      document.getElementById("geojsonButton").addEventListener("click", exportGeoJSON);
+      document.getElementById("shapefileButton").addEventListener("click", exportShapefile);
+      document.getElementById("geopackageButton").addEventListener("click", exportGeoPackage);
+
+      if (!window.L || !L.Control.Draw) {
+        setStatus("The map tools could not load. Check your internet connection and reload the page.", "error");
+      }
+    }());
+  </script>
 </body>
 </html>
