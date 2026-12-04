@@ -63,6 +63,106 @@
         { name: "Blue-Red", colors: [[33, 102, 172], [103, 169, 207], [209, 229, 240], [247, 247, 247], [253, 219, 199], [239, 138, 98], [178, 24, 43]] }
       ];
 
+      let mapLegendPanel;
+      let mapLegendToggle;
+
+      function updateMapLegend() {
+        if (!mapLegendPanel) return;
+        while (mapLegendPanel.firstChild) mapLegendPanel.removeChild(mapLegendPanel.firstChild);
+        const visibleDatasets = localDatasets.filter(function (dataset) {
+          return map.hasLayer(dataset.layer);
+        });
+        if (!visibleDatasets.length) {
+          const emptyMessage = document.createElement("p");
+          emptyMessage.className = "map-legend-empty";
+          emptyMessage.textContent = "No visible added layers.";
+          mapLegendPanel.appendChild(emptyMessage);
+          return;
+        }
+
+        visibleDatasets.forEach(function (dataset) {
+          const section = document.createElement("section");
+          section.className = "map-legend-entry";
+          const title = document.createElement("h3");
+          title.className = "map-legend-title";
+          title.textContent = dataset.prefix + ": " + dataset.name;
+          section.appendChild(title);
+
+          if (dataset.kind === "raster") {
+            if (!dataset.previewData) {
+              const message = document.createElement("p");
+              message.className = "map-legend-empty";
+              message.textContent = "Raster preview is not available in this map view.";
+              section.appendChild(message);
+            } else {
+              const ramp = rasterColorRamps[dataset.rampIndex];
+              const gradient = document.createElement("div");
+              gradient.className = "map-legend-gradient";
+              gradient.style.backgroundImage = "linear-gradient(to right, " +
+                ramp.colors.map(function (color, index) {
+                  return "rgb(" + color.join(",") + ") " +
+                    Math.round(index * 100 / (ramp.colors.length - 1)) + "%";
+                }).join(", ") + ")";
+              gradient.style.opacity = String(1 - dataset.transparency / 100);
+              section.appendChild(gradient);
+
+              const range = document.createElement("div");
+              range.className = "map-legend-range";
+              const minimum = document.createElement("span");
+              minimum.textContent = Number(dataset.previewData.min).toLocaleString(undefined, {
+                maximumSignificantDigits: 5
+              });
+              const maximum = document.createElement("span");
+              maximum.textContent = Number(dataset.previewData.max).toLocaleString(undefined, {
+                maximumSignificantDigits: 5
+              });
+              range.appendChild(minimum);
+              range.appendChild(maximum);
+              section.appendChild(range);
+            }
+          } else {
+            const vectorLegend = document.createElement("div");
+            vectorLegend.className = "map-legend-vector";
+            const swatch = document.createElement("span");
+            swatch.className = "map-legend-vector-swatch";
+            vectorLegend.appendChild(swatch);
+            const description = document.createElement("span");
+            description.textContent = "Polygon features";
+            vectorLegend.appendChild(description);
+            section.appendChild(vectorLegend);
+          }
+          mapLegendPanel.appendChild(section);
+        });
+      }
+
+      const mapLegendControl = L.control({ position: "bottomright" });
+      mapLegendControl.onAdd = function () {
+        const container = L.DomUtil.create("div", "leaflet-control map-legend");
+        L.DomEvent.disableClickPropagation(container);
+        L.DomEvent.disableScrollPropagation(container);
+        mapLegendToggle = document.createElement("button");
+        mapLegendToggle.type = "button";
+        mapLegendToggle.className = "map-legend-toggle";
+        mapLegendToggle.textContent = "Show legends";
+        mapLegendToggle.setAttribute("aria-expanded", "false");
+        mapLegendToggle.setAttribute("aria-controls", "map-legend-panel");
+        mapLegendPanel = document.createElement("div");
+        mapLegendPanel.className = "map-legend-panel";
+        mapLegendPanel.id = "map-legend-panel";
+        mapLegendPanel.hidden = true;
+        mapLegendToggle.addEventListener("click", function () {
+          const showPanel = mapLegendPanel.hidden;
+          mapLegendPanel.hidden = !showPanel;
+          mapLegendToggle.textContent = showPanel ? "Hide legends" : "Show legends";
+          mapLegendToggle.setAttribute("aria-expanded", String(showPanel));
+        });
+        container.appendChild(mapLegendToggle);
+        container.appendChild(mapLegendPanel);
+        updateMapLegend();
+        return container;
+      };
+      mapLegendControl.addTo(map);
+
       const drawnItems = new L.FeatureGroup().addTo(map);
       const sampleCanvas = L.canvas({ padding: 0.5 });
       const sampleLayer = L.geoJSON(null, {
@@ -853,6 +953,7 @@
               dataset.previewData = null;
               dataset.layer.setUrl("data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=");
               dataset.layer.setBounds(dataset.bounds);
+              updateMapLegend();
               continue;
             }
             const overlayBounds = rasterWindowBounds(dataset, rasterWindow);
@@ -861,6 +962,7 @@
             dataset.previewData = preview;
             dataset.layer.setBounds(preview.bounds);
             dataset.layer.setUrl(renderRasterPreview(dataset, preview));
+            updateMapLegend();
           }
         } catch (error) {
           setStatus("Could not update raster preview for " + dataset.name + ": " + error.message, "error");
@@ -892,7 +994,9 @@
             scheduleRasterPreviewRefresh(dataset);
           }
         });
+        updateMapLegend();
       });
+      map.on("layerremove", updateMapLegend);
       map.on("baselayerchange", function () {
         window.setTimeout(attachRasterControlsToLayerControl, 0);
       });
@@ -938,11 +1042,13 @@
           value.value = dataset.transparency + "%";
           value.textContent = value.value;
           dataset.layer.setOpacity(1 - dataset.transparency / 100);
+          updateMapLegend();
         });
         rampSelect.addEventListener("change", function () {
           dataset.rampIndex = Number(rampSelect.value);
           if (dataset.previewData) {
             dataset.layer.setUrl(renderRasterPreview(dataset, dataset.previewData));
+            updateMapLegend();
           } else {
             scheduleRasterPreviewRefresh(dataset);
           }
@@ -1063,6 +1169,7 @@
         });
         datasetState.textContent = localDatasets.length.toLocaleString() + " dataset" +
           (localDatasets.length === 1 ? "" : "s") + " loaded. Attributes will be added to generated points.";
+        updateMapLegend();
         setStatus("Loaded " + dataset.kind + " dataset " + dataset.name + ".", "success");
         if (dataset.kind === "raster") scheduleRasterPreviewRefresh(dataset);
       }
