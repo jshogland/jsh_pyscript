@@ -3,6 +3,9 @@
 
       const sampleCountInput = document.getElementById("sampleCount");
       const sampleDesignSelect = document.getElementById("sampleDesign");
+      const hilbertCoordinateControl = document.getElementById("hilbertCoordinateControl");
+      const hilbertIncludeCoordinates = document.getElementById("hilbertIncludeCoordinates");
+      let hilbertCoordinatePreference = hilbertIncludeCoordinates.checked;
       const sampleCountLabel = document.getElementById("sampleCountLabel");
       const designDescription = document.getElementById("designDescription");
       const sampleSizeHelp = document.getElementById("sampleSizeHelp");
@@ -21,6 +24,12 @@
       const datasetUpload = document.getElementById("datasetUpload");
       const loadDatasetButton = document.getElementById("loadDatasetButton");
       const datasetState = document.getElementById("datasetState");
+      const geoPackageLayerDialog = document.getElementById("geoPackageLayerDialog");
+      const geoPackageLayerDescription = document.getElementById("geoPackageLayerDescription");
+      const geoPackageLayerOptions = document.getElementById("geoPackageLayerOptions");
+      const geoPackageLayerError = document.getElementById("geoPackageLayerError");
+      const confirmGeoPackageLayers = document.getElementById("confirmGeoPackageLayers");
+      const cancelGeoPackageLayers = document.getElementById("cancelGeoPackageLayers");
       const exportButtons = [
         document.getElementById("geojsonButton"),
         document.getElementById("shapefileButton"),
@@ -221,16 +230,55 @@
         });
       }
 
+      function hasHilbertAttributes() {
+        return selectedHilbertDatasets().length > 0;
+      }
+
+      function selectedHilbertDatasets() {
+        return localDatasets.filter(function (dataset) {
+          return map.hasLayer(dataset.layer) &&
+            dataset.attributeNames && dataset.attributeNames.length > 0;
+        });
+      }
+
+      function updateHilbertCoordinateAvailability() {
+        const hasAttributes = hasHilbertAttributes();
+        hilbertIncludeCoordinates.checked = hasAttributes ? hilbertCoordinatePreference : true;
+        hilbertIncludeCoordinates.disabled = !hasAttributes;
+        if (sampleDesignSelect.value === "hilbert") {
+          designDescription.textContent = hasAttributes
+            ? "Systematically generate candidate locations inside your polygon, rank them by selected layer attributes (optionally including x/y coordinates) along a Hilbert curve, then select a randomized systematic sample."
+            : "No raster or vector layers are selected in the map, so x/y coordinates are used automatically to calculate Hilbert distances.";
+          sampleSizeHelp.textContent = hasAttributes
+            ? "Choose a target from 1 to 10,000. Hilbert sampling uses selected layer attributes and can optionally include x/y coordinates."
+            : "Choose a target from 1 to 10,000. With no raster or vector layers selected, Hilbert sampling uses x/y coordinates automatically.";
+        }
+        updateGenerateButtonState();
+      }
+
       function updateDesignControls() {
         const systematic = sampleDesignSelect.value === "systematic";
-        sampleCountLabel.textContent = systematic ? "TARGET NUMBER OF POINTS" : "NUMBER OF POINTS";
-        designDescription.textContent = systematic
-          ? "A randomly positioned and rotated grid places points across your polygon."
-          : "Each point is independently placed at random within your polygon.";
-        sampleSizeHelp.textContent = systematic
-          ? "Choose a target from 1 to 10,000. Grid clipping means the actual point count can vary."
-          : "Choose a value from 1 to 10,000. Generating a new sample replaces the current points.";
-        generateButtonLabel.textContent = systematic ? "Generate systematic sample" : "Generate random sample";
+        const hilbert = sampleDesignSelect.value === "hilbert";
+        hilbertCoordinateControl.hidden = !hilbert;
+        sampleCountLabel.textContent = systematic || hilbert ? "TARGET NUMBER OF POINTS" : "NUMBER OF POINTS";
+        if (!hilbert) {
+          designDescription.textContent = systematic
+            ? "A randomly positioned and rotated grid places points across your polygon."
+            : "Each point is independently placed at random within your polygon.";
+          sampleSizeHelp.textContent = systematic
+            ? "Choose a target from 1 to 10,000. Grid clipping means the actual point count can vary."
+            : "Choose a value from 1 to 10,000. Generating a new sample replaces the current points.";
+        }
+        generateButtonLabel.textContent = hilbert
+          ? "Generate Hilbert sample"
+          : systematic ? "Generate systematic sample" : "Generate random sample";
+        updateHilbertCoordinateAvailability();
+      }
+
+      function updateGenerateButtonState() {
+        generateButton.disabled = !samplingPolygon ||
+          (sampleDesignSelect.value === "hilbert" &&
+            !hasHilbertAttributes() && !hilbertIncludeCoordinates.checked);
       }
 
       function clearSamples() {
@@ -254,7 +302,7 @@
       function updateAreaState() {
         samplingPolygon = polygonLayer();
         const hasPolygon = Boolean(samplingPolygon);
-        generateButton.disabled = !hasPolygon;
+        updateGenerateButtonState();
         areaState.textContent = hasPolygon ? "Sampling area is ready. Draw again to replace it." : "No area drawn yet.";
         mapCardTitle.textContent = hasPolygon ? "Sampling area is ready" : "Draw a polygon to get started";
         mapCardCopy.textContent = hasPolygon
@@ -597,6 +645,63 @@
         return createVectorDataset({ type: "FeatureCollection", features: features }, file.name);
       }
 
+      function chooseGeoPackageLayers(fileName, layers) {
+        while (geoPackageLayerOptions.lastChild &&
+            geoPackageLayerOptions.lastChild.tagName !== "LEGEND") {
+          geoPackageLayerOptions.removeChild(geoPackageLayerOptions.lastChild);
+        }
+        geoPackageLayerDescription.textContent =
+          "Select one or more polygon tables from " + fileName + ". Only WGS 84 (EPSG:4326) layers are supported.";
+        geoPackageLayerError.hidden = true;
+
+        layers.forEach(function (layer) {
+          const label = document.createElement("label");
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.value = layer.tableName;
+          const name = document.createElement("span");
+          name.textContent = layer.tableName;
+          label.appendChild(checkbox);
+          label.appendChild(name);
+          geoPackageLayerOptions.appendChild(label);
+        });
+
+        return new Promise(function (resolve) {
+          function finishSelection() {
+            const selectedNames = new Set(
+              Array.from(geoPackageLayerOptions.querySelectorAll("input:checked")).map(function (input) {
+                return input.value;
+              })
+            );
+            const selectedLayers = layers.filter(function (layer) {
+              return selectedNames.has(layer.tableName);
+            });
+            const selection = geoPackageLayerDialog.returnValue === "load" ? selectedLayers : null;
+            geoPackageLayerDialog.removeEventListener("close", finishSelection);
+            confirmGeoPackageLayers.removeEventListener("click", confirmSelection);
+            cancelGeoPackageLayers.removeEventListener("click", cancelSelection);
+            resolve(selection);
+          }
+
+          function confirmSelection() {
+            if (!geoPackageLayerOptions.querySelector("input:checked")) {
+              geoPackageLayerError.hidden = false;
+              return;
+            }
+            geoPackageLayerDialog.close("load");
+          }
+
+          function cancelSelection() {
+            geoPackageLayerDialog.close("cancel");
+          }
+
+          geoPackageLayerDialog.addEventListener("close", finishSelection);
+          confirmGeoPackageLayers.addEventListener("click", confirmSelection);
+          cancelGeoPackageLayers.addEventListener("click", cancelSelection);
+          geoPackageLayerDialog.showModal();
+        });
+      }
+
       async function loadGeoPackageDataset(file) {
         if (!window.initSqlJs) throw new Error("GeoPackage support could not load.");
         const SQL = await window.initSqlJs({
@@ -613,53 +718,66 @@
           if (!tables.length || !tables[0].values.length) {
             throw new Error(file.name + " contains no polygon geometry table.");
           }
-          const selected = tables[0].values.find(function (row) { return row[2] === 4326; });
-          if (!selected) {
+          const polygonLayers = tables[0].values.map(function (row) {
+            return {
+              tableName: row[0],
+              geometryColumn: row[1],
+              srsId: Number(row[2])
+            };
+          }).filter(function (layer) { return layer.srsId === 4326; });
+          if (!polygonLayers.length) {
             throw new Error("Only GeoPackage polygons in WGS 84 (EPSG:4326) are supported.");
           }
-          const tableName = selected[0];
-          const geometryColumn = selected[1];
-          const result = database.exec(
-            "SELECT * FROM " + quoteSqlIdentifier(tableName) + " LIMIT 50001"
-          );
-          if (!result.length || !result[0].values.length) {
-            throw new Error("The GeoPackage polygon table is empty.");
-          }
-          if (result[0].values.length > 50000) {
-            throw new Error("The GeoPackage table exceeds the 50,000-feature import limit.");
-          }
-          const geometryIndex = result[0].columns.indexOf(geometryColumn);
-          const features = [];
-          result[0].values.forEach(function (row) {
-            const blob = row[geometryIndex];
-            if (!blob) return;
-            const data = blob instanceof Uint8Array ? blob : new Uint8Array(blob);
-            if (data.length < 12) return;
-            const envelopeType = (data[3] >> 1) & 0x07;
-            const envelopeLengths = [0, 32, 48, 48, 64];
-            const wkbOffset = 8 + (envelopeLengths[envelopeType] || 0);
-            if (wkbOffset >= data.length) return;
-            try {
-              const geometry = wkbGeometry(
-                new DataView(data.buffer, data.byteOffset, data.byteLength),
-                wkbOffset
-              );
-              const properties = {};
-              result[0].columns.forEach(function (column, index) {
-                if (index !== geometryIndex && !(row[index] instanceof Uint8Array)) {
-                  properties[column] = row[index];
-                }
-              });
-              features.push({
-                type: "Feature",
-                properties: properties,
-                geometry: { type: geometry.type, coordinates: geometry.coordinates }
-              });
-            } catch (_error) {
-              return;
+
+          const selectedLayers = await chooseGeoPackageLayers(file.name, polygonLayers);
+          if (!selectedLayers) return null;
+
+          return selectedLayers.map(function (layer) {
+            const result = database.exec(
+              "SELECT * FROM " + quoteSqlIdentifier(layer.tableName) + " LIMIT 50001"
+            );
+            if (!result.length || !result[0].values.length) {
+              throw new Error("The GeoPackage polygon table " + layer.tableName + " is empty.");
             }
+            if (result[0].values.length > 50000) {
+              throw new Error("The GeoPackage table " + layer.tableName + " exceeds the 50,000-feature import limit.");
+            }
+            const geometryIndex = result[0].columns.indexOf(layer.geometryColumn);
+            const features = [];
+            result[0].values.forEach(function (row) {
+              const blob = row[geometryIndex];
+              if (!blob) return;
+              const data = blob instanceof Uint8Array ? blob : new Uint8Array(blob);
+              if (data.length < 12) return;
+              const envelopeType = (data[3] >> 1) & 0x07;
+              const envelopeLengths = [0, 32, 48, 48, 64];
+              const wkbOffset = 8 + (envelopeLengths[envelopeType] || 0);
+              if (wkbOffset >= data.length) return;
+              try {
+                const geometry = wkbGeometry(
+                  new DataView(data.buffer, data.byteOffset, data.byteLength),
+                  wkbOffset
+                );
+                const properties = {};
+                result[0].columns.forEach(function (column, index) {
+                  if (index !== geometryIndex && !(row[index] instanceof Uint8Array)) {
+                    properties[column] = row[index];
+                  }
+                });
+                features.push({
+                  type: "Feature",
+                  properties: properties,
+                  geometry: { type: geometry.type, coordinates: geometry.coordinates }
+                });
+              } catch (_error) {
+                return;
+              }
+            });
+            return createVectorDataset(
+              { type: "FeatureCollection", features: features },
+              file.name + " (" + layer.tableName + ")"
+            );
           });
-          return createVectorDataset({ type: "FeatureCollection", features: features }, file.name);
         } finally {
           database.close();
         }
@@ -995,8 +1113,12 @@
           }
         });
         updateMapLegend();
+        updateHilbertCoordinateAvailability();
       });
-      map.on("layerremove", updateMapLegend);
+      map.on("layerremove", function () {
+        updateMapLegend();
+        updateHilbertCoordinateAvailability();
+      });
       map.on("baselayerchange", function () {
         window.setTimeout(attachRasterControlsToLayerControl, 0);
       });
@@ -1114,7 +1236,7 @@
         };
       }
 
-      function installLocalDataset(dataset) {
+      function installLocalDataset(dataset, deferMapView) {
         localDatasetCounter += 1;
         dataset.prefix = (dataset.kind === "raster" ? "raster_" : "vector_") + localDatasetCounter;
         dataset.attributePrefix = (dataset.kind === "raster" ? "r" : "v") + localDatasetCounter;
@@ -1139,11 +1261,13 @@
         layerLabel.textContent = dataset.prefix + ": " + dataset.name;
         layerControl.addOverlay(dataset.layer, layerLabel.innerHTML);
         attachRasterControlsToLayerControl();
-        const bounds = dataset.layer.getBounds();
-        if (dataset.kind !== "raster" && bounds.isValid()) {
-          map.fitBounds(bounds, { padding: [35, 35], maxZoom: 14 });
-        } else if (dataset.kind === "raster" && bounds.isValid() && !map.getBounds().intersects(bounds)) {
-          map.panTo(bounds.getCenter(), { animate: false });
+        if (!deferMapView) {
+          const bounds = dataset.layer.getBounds();
+          if (dataset.kind !== "raster" && bounds.isValid()) {
+            map.fitBounds(bounds, { padding: [35, 35], maxZoom: 14 });
+          } else if (dataset.kind === "raster" && bounds.isValid() && !map.getBounds().intersects(bounds)) {
+            map.panTo(bounds.getCenter(), { animate: false });
+          }
         }
         if (dataset.kind === "vector") {
           dataset.attributeNames = Array.from(new Set(dataset.features.reduce(function (names, feature) {
@@ -1167,6 +1291,7 @@
           usedAttributeKeys.add(key);
           dataset.attributeKeyMap[fieldName] = key;
         });
+        updateHilbertCoordinateAvailability();
         datasetState.textContent = localDatasets.length.toLocaleString() + " dataset" +
           (localDatasets.length === 1 ? "" : "s") + " loaded. Attributes will be added to generated points.";
         updateMapLegend();
@@ -1177,26 +1302,45 @@
       async function loadLocalDataset(event) {
         const file = event.target.files && event.target.files[0];
         if (!file) return;
+        loadDatasetButton.disabled = true;
         try {
           setStatus("Loading dataset " + file.name + "…");
           const name = file.name.toLowerCase();
-          let dataset;
+          let datasets;
           if (name.endsWith(".tif") || name.endsWith(".tiff")) {
-            dataset = await loadRasterDataset(file);
+            datasets = [await loadRasterDataset(file)];
           } else if (name.endsWith(".gpkg")) {
-            dataset = await loadGeoPackageDataset(file);
+            datasets = await loadGeoPackageDataset(file);
+            if (!datasets) {
+              setStatus("GeoPackage layer selection canceled.");
+              return;
+            }
           } else if (name.endsWith(".zip")) {
-            dataset = await loadShapefileDataset(file);
+            datasets = [await loadShapefileDataset(file)];
           } else if (name.endsWith(".geojson") || name.endsWith(".json")) {
-            dataset = await loadGeoJSONDataset(file);
+            datasets = [await loadGeoJSONDataset(file)];
           } else {
             throw new Error("Choose a GeoTIFF, GeoJSON, zipped Shapefile, or GeoPackage.");
           }
-          installLocalDataset(dataset);
+          datasets.forEach(function (dataset) {
+            installLocalDataset(dataset, datasets.length > 1);
+          });
+          if (datasets.length > 1) {
+            const combinedBounds = L.latLngBounds([]);
+            datasets.forEach(function (dataset) {
+              const bounds = dataset.layer.getBounds();
+              if (bounds.isValid()) combinedBounds.extend(bounds);
+            });
+            if (combinedBounds.isValid()) {
+              map.fitBounds(combinedBounds, { padding: [35, 35], maxZoom: 14 });
+            }
+            setStatus("Loaded " + datasets.length.toLocaleString() + " polygon layers from " + file.name + ".", "success");
+          }
         } catch (error) {
           setStatus(error.message || "Could not load the dataset.", "error");
         } finally {
           datasetUpload.value = "";
+          loadDatasetButton.disabled = false;
         }
       }
 
@@ -1318,221 +1462,22 @@
         return true;
       }
 
+      const mappingTools = window.FieldSampleMapping.create({
+        pointInPolygon: pointInPolygon,
+        yieldToBrowser: yieldToBrowser,
+        getDatasets: function () { return localDatasets; }
+      });
+      const samplingTools = window.FieldSampleSampling.create({
+        pointInPolygon: pointInPolygon,
+        yieldToBrowser: yieldToBrowser
+      });
+
       function requestedCount() {
         const value = Number(sampleCountInput.value);
         if (!Number.isInteger(value) || value < 1 || value > 10000) {
           throw new Error("Enter a whole number from 1 to 10,000.");
         }
         return value;
-      }
-
-      function createSampleFeature(longitude, latitude, sampleId, design) {
-        return {
-          type: "Feature",
-          geometry: { type: "Point", coordinates: [longitude, latitude] },
-          properties: {
-            sample_id: sampleId,
-            latitude: Number(latitude.toFixed(7)),
-            longitude: Number(longitude.toFixed(7)),
-            design: design
-          }
-        };
-      }
-
-      function datasetPropertyName(dataset, fieldName) {
-        return dataset.attributeKeyMap[fieldName];
-      }
-
-      function attributeValue(value) {
-        if (value === undefined) return null;
-        if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-          return value;
-        }
-        return JSON.stringify(value);
-      }
-
-      function matchingVectorFeature(dataset, longitude, latitude) {
-        return dataset.features.find(function (feature) {
-          const bounds = feature.bounds;
-          if (longitude < bounds.west || longitude > bounds.east ||
-              latitude < bounds.south || latitude > bounds.north) return false;
-          if (feature.geometry.type === "Polygon") {
-            return pointInPolygon([longitude, latitude], feature.geometry.coordinates);
-          }
-          return feature.geometry.coordinates.some(function (polygon) {
-            return pointInPolygon([longitude, latitude], polygon);
-          });
-        });
-      }
-
-      async function rasterValuesAt(dataset, longitude, latitude) {
-        const projected = window.proj4("EPSG:4326", dataset.projection, [longitude, latitude]);
-        const image = dataset.image;
-        const origin = image.getOrigin();
-        const resolution = image.getResolution();
-        const pixelX = Math.floor((projected[0] - origin[0]) / resolution[0]);
-        const pixelY = Math.floor((projected[1] - origin[1]) / resolution[1]);
-        if (pixelX < 0 || pixelX >= image.getWidth() || pixelY < 0 || pixelY >= image.getHeight()) {
-          return dataset.bands.map(function () { return null; });
-        }
-        const rasters = await image.readRasters({
-          window: [pixelX, pixelY, pixelX + 1, pixelY + 1],
-          samples: dataset.bands.map(function (_band, index) { return index; }),
-          interleave: false
-        });
-        return rasters.map(function (band) {
-          const value = Number(band[0]);
-          return !Number.isFinite(value) ||
-            (dataset.noData !== null && dataset.noData !== undefined && value === Number(dataset.noData))
-            ? null
-            : value;
-        });
-      }
-
-      async function attributeLocalDatasets(features, onProgress) {
-        let completed = 0;
-        const total = features.length;
-        for (let featureIndex = 0; featureIndex < features.length; featureIndex += 1) {
-          const feature = features[featureIndex];
-          const longitude = feature.geometry.coordinates[0];
-          const latitude = feature.geometry.coordinates[1];
-          for (let datasetIndex = 0; datasetIndex < localDatasets.length; datasetIndex += 1) {
-            const dataset = localDatasets[datasetIndex];
-            if (dataset.kind === "raster") {
-              const values = await rasterValuesAt(dataset, longitude, latitude);
-              dataset.bands.forEach(function (band, index) {
-                feature.properties[datasetPropertyName(dataset, band)] = values[index];
-              });
-            } else {
-              const match = matchingVectorFeature(dataset, longitude, latitude);
-              dataset.attributeNames.forEach(function (fieldName) {
-                feature.properties[datasetPropertyName(dataset, fieldName)] = match
-                  ? attributeValue(match.properties[fieldName])
-                  : null;
-              });
-            }
-          }
-          completed += 1;
-          if (completed % Math.max(1, Math.ceil(total / 100)) === 0 || completed === total) {
-            onProgress(completed / total);
-          }
-          if (completed % 10 === 0) await yieldToBrowser();
-        }
-      }
-
-      async function createRandomSamples(count, bounds, coordinates, onProgress) {
-        const points = [];
-        const attemptLimit = Math.min(5000000, Math.max(50000, count * 2000));
-        let attempts = 0;
-        while (points.length < count && attempts < attemptLimit) {
-          const batchEnd = Math.min(attemptLimit, attempts + 1000);
-          while (attempts < batchEnd && points.length < count) {
-            attempts += 1;
-            const longitude = bounds.west + Math.random() * (bounds.east - bounds.west);
-            const latitude = bounds.south + Math.random() * (bounds.north - bounds.south);
-            if (pointInPolygon([longitude, latitude], coordinates)) {
-              points.push(createSampleFeature(longitude, latitude, points.length + 1, "random"));
-            }
-          }
-          onProgress(points.length / count);
-          if (points.length < count) await yieldToBrowser();
-        }
-        if (points.length !== count) {
-          throw new Error("Could only place " + points.length.toLocaleString() + " of " + count.toLocaleString() +
-            " points within the attempt limit. Try a larger polygon or a smaller sample size.");
-        }
-        return points;
-      }
-
-      function projectToMeters(coordinate) {
-        const radius = 6378137;
-        const maxLatitude = 85.05112878;
-        const longitude = coordinate[0] * Math.PI / 180;
-        const latitude = Math.max(-maxLatitude, Math.min(maxLatitude, coordinate[1])) * Math.PI / 180;
-        return [
-          radius * longitude,
-          radius * Math.log(Math.tan(Math.PI / 4 + latitude / 2))
-        ];
-      }
-
-      function ringArea(ring) {
-        let area = 0;
-        for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-          area += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
-        }
-        return Math.abs(area / 2);
-      }
-
-      async function createSystematicSamples(target, coordinates, onProgress) {
-        const projectedRings = coordinates.map(function (ring) {
-          return ring.map(projectToMeters);
-        });
-        const area = ringArea(projectedRings[0]) - projectedRings.slice(1).reduce(function (sum, ring) {
-          return sum + ringArea(ring);
-        }, 0);
-        if (!Number.isFinite(area) || area <= 0) {
-          throw new Error("Could not calculate the polygon area. Redraw the polygon and try again.");
-        }
-
-        const spacing = Math.sqrt(area / target);
-        const angle = Math.random() * Math.PI * 2;
-        const cosine = Math.cos(angle);
-        const sine = Math.sin(angle);
-        const rotatedRings = projectedRings.map(function (ring) {
-          return ring.map(function (point) {
-            return [
-              point[0] * cosine + point[1] * sine,
-              -point[0] * sine + point[1] * cosine
-            ];
-          });
-        });
-        const vertices = rotatedRings.reduce(function (all, ring) {
-          return all.concat(ring);
-        }, []);
-        const minU = Math.min.apply(null, vertices.map(function (point) { return point[0]; }));
-        const maxU = Math.max.apply(null, vertices.map(function (point) { return point[0]; }));
-        const minV = Math.min.apply(null, vertices.map(function (point) { return point[1]; }));
-        const maxV = Math.max.apply(null, vertices.map(function (point) { return point[1]; }));
-        const startU = Math.floor(minU / spacing);
-        const endU = Math.ceil(maxU / spacing);
-        const startV = Math.floor(minV / spacing);
-        const endV = Math.ceil(maxV / spacing);
-        const candidateLimit = Math.min(2000000, Math.max(50000, target * 500));
-        const points = [];
-        const offsetU = Math.random();
-        const offsetV = Math.random();
-        let candidates = 0;
-        const estimatedCandidates = Math.max(1, (endU - startU + 1) * (endV - startV + 1));
-
-        for (let column = startU; column <= endU; column += 1) {
-          const u = (column + offsetU) * spacing;
-          if (u < minU || u > maxU) continue;
-          for (let row = startV; row <= endV; row += 1) {
-            const v = (row + offsetV) * spacing;
-            if (v < minV || v > maxV) continue;
-            candidates += 1;
-            if (candidates > candidateLimit) {
-              throw new Error("This polygon needs too many grid checks. Try a smaller target or a simpler polygon.");
-            }
-            const x = u * cosine - v * sine;
-            const y = u * sine + v * cosine;
-            const longitude = x / 6378137 * 180 / Math.PI;
-            const latitude = (2 * Math.atan(Math.exp(y / 6378137)) - Math.PI / 2) * 180 / Math.PI;
-            if (pointInPolygon([longitude, latitude], coordinates)) {
-              points.push(createSampleFeature(longitude, latitude, points.length + 1, "systematic"));
-            }
-            if (candidates % 1000 === 0) {
-              onProgress(Math.min(0.99, candidates / estimatedCandidates));
-              await yieldToBrowser();
-            }
-          }
-        }
-
-        if (!points.length) {
-          throw new Error("This randomized grid placed no points inside the polygon. Generate again or increase the target.");
-        }
-        onProgress(1);
-        return points;
       }
 
       async function generateSamples() {
@@ -1569,60 +1514,102 @@
         }
 
         const systematic = sampleDesignSelect.value === "systematic";
+        const hilbert = sampleDesignSelect.value === "hilbert";
         const hasLocalDatasets = localDatasets.length > 0;
-        const generationShare = hasLocalDatasets ? 50 : 100;
-        const localDataShare = hasLocalDatasets ? 50 : 0;
+        const hilbertDatasets = hilbert ? selectedHilbertDatasets() : [];
+        if (hilbert && !hasHilbertAttributes() && !hilbertIncludeCoordinates.checked) {
+          setStatus("Enable x/y coordinates to use Hilbert sampling without selected raster or vector attributes.", "error");
+          return;
+        }
         generateButton.disabled = true;
         updateSampleProgress(0, "Generating sample locations…");
         await yieldToBrowser();
 
         let points;
         try {
-          points = systematic
-            ? await createSystematicSamples(count, geometry.coordinates, function (progress) {
-              updateSampleProgress(progress * generationShare, "Generating sample locations…");
-            })
-            : await createRandomSamples(count, bounds, geometry.coordinates, function (progress) {
-              updateSampleProgress(progress * generationShare, "Generating sample locations: " +
-                Math.floor(progress * count).toLocaleString() + " of " + count.toLocaleString());
-            });
+          if (hilbert) {
+            if (!window.HilbertSampling ||
+                typeof window.HilbertSampling.createSystematicSample !== "function") {
+              throw new Error("Hilbert sampling support could not load. Reload the page and try again.");
+            }
+            const candidateTarget = Math.min(100000, count * 100);
+            let candidates = await samplingTools.createSystematicSamples(
+              candidateTarget,
+              geometry.coordinates,
+              function (progress) {
+                updateSampleProgress(progress * 25, "Generating systematic candidate locations…");
+              }
+            );
+            if (hilbertDatasets.length) {
+              await mappingTools.attributeLocalDatasets(candidates, function (progress) {
+                updateSampleProgress(
+                  25 + progress * 55,
+                  "Reading selected dataset attributes: " + Math.floor(progress * candidates.length).toLocaleString() +
+                    " of " + candidates.length.toLocaleString()
+                );
+              }, hilbertDatasets);
+            }
+            const propertyNames = Array.from(new Set(hilbertDatasets.reduce(function (names, dataset) {
+              return names.concat(Object.keys(dataset.attributeKeyMap).map(mappingTools.datasetPropertyName.bind(null, dataset)));
+            }, [])));
+            if (hilbertIncludeCoordinates.checked) {
+              candidates.forEach(function (candidate) {
+                candidate.properties.x = candidate.geometry.coordinates[0];
+                candidate.properties.y = candidate.geometry.coordinates[1];
+              });
+              propertyNames.push("x", "y");
+            }
+            points = await window.HilbertSampling.createSystematicSample(
+              candidates,
+              count,
+              propertyNames,
+              function (progress) {
+                updateSampleProgress(80 + progress * 20, "Ranking candidate attributes along the Hilbert curve…");
+              },
+              yieldToBrowser
+            );
+            candidates = null;
+          } else {
+            points = systematic
+              ? await samplingTools.createSystematicSamples(count, geometry.coordinates, function (progress) {
+                updateSampleProgress(progress * (hasLocalDatasets ? 50 : 100), "Generating sample locations…");
+              })
+              : await samplingTools.createRandomSamples(count, bounds, geometry.coordinates, function (progress) {
+                updateSampleProgress(progress * (hasLocalDatasets ? 50 : 100), "Generating sample locations: " +
+                  Math.floor(progress * count).toLocaleString() + " of " + count.toLocaleString());
+              });
+            if (hasLocalDatasets) {
+              await mappingTools.attributeLocalDatasets(points, function (progress) {
+                updateSampleProgress(
+                  50 + progress * 50,
+                  "Reading loaded datasets: " + Math.floor(progress * points.length).toLocaleString() +
+                    " of " + points.length.toLocaleString()
+                );
+              });
+            }
+          }
         } catch (error) {
           clearSamples();
           hideSampleProgress();
           setStatus(error.message, "error");
-          generateButton.disabled = !samplingPolygon;
+          updateGenerateButtonState();
           return;
         }
 
         sampleFeatures = points;
-        if (hasLocalDatasets) {
-          try {
-            setStatus("Sampling loaded datasets…");
-            await attributeLocalDatasets(sampleFeatures, function (progress) {
-              updateSampleProgress(
-                generationShare + progress * localDataShare,
-                "Reading loaded datasets: " + Math.floor(progress * points.length).toLocaleString() +
-                  " of " + points.length.toLocaleString()
-              );
-            });
-          } catch (error) {
-            clearSamples();
-            hideSampleProgress();
-            setStatus("Could not sample a loaded dataset: " + error.message, "error");
-            generateButton.disabled = !samplingPolygon;
-            return;
-          }
-        }
-        generateButton.disabled = !samplingPolygon;
+        updateGenerateButtonState();
         updateSampleProgress(100, "Sample generation complete.");
         sampleLayer.clearLayers();
         sampleLayer.addData({ type: "FeatureCollection", features: sampleFeatures });
         sampleTotal.textContent = points.length.toLocaleString();
         sampleSummary.classList.add("visible");
         exportButtons.forEach(function (button) { button.disabled = false; });
-        const resultMessage = systematic
-          ? "Systematic sample generated: " + points.length.toLocaleString() + " points for a target of " + count.toLocaleString() + "."
-          : "Random sample generated: " + points.length.toLocaleString() + " points.";
+        const resultMessage = hilbert
+          ? "Hilbert sample generated: " + points.length.toLocaleString() +
+            " points selected from a systematic candidate grid."
+          : systematic
+            ? "Systematic sample generated: " + points.length.toLocaleString() + " points for a target of " + count.toLocaleString() + "."
+            : "Random sample generated: " + points.length.toLocaleString() + " points.";
         setStatus(resultMessage + " Download it in GeoJSON, Shapefile, or GeoPackage format.", "success");
       }
 
@@ -1800,6 +1787,10 @@
       }
 
       sampleDesignSelect.addEventListener("change", updateDesignControls);
+      hilbertIncludeCoordinates.addEventListener("change", function () {
+        hilbertCoordinatePreference = hilbertIncludeCoordinates.checked;
+        updateGenerateButtonState();
+      });
       updateDesignControls();
       generateButton.addEventListener("click", generateSamples);
       sampleCountInput.addEventListener("keydown", function (event) {
